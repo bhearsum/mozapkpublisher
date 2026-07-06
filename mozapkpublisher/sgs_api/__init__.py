@@ -52,29 +52,34 @@ class SamsungGalaxyStore:
 
         # Because infer_content_id_from_package_name relies on a binary with the package name existing, we know that binary_list here is not empty
         last_binary = max((binary for binary in current_info.binary_list), key=lambda binary: int(binary["binarySeq"]))
-        last_binary_id = int(last_binary["binarySeq"])
 
+        # Only 20 binaries are allowed; ensure there's room to add what we're going to
+        space_needed = len(apks) + len(current_info.binary_list) - 20
+        if space_needed > 0:
+            for binary_info in current_info.binary_list[-space_needed:]:
+                await self.api.delete_binary(content_id, binary_info["binarySeq"])
+
+        # Refetch content info to update our state, and double check that there is really
+        # enough space.
+        if len(content_info) != 1 or content_info[0].status != "FOR_SALE":
+            raise SgsUpdateException(
+                f"The app with the content ID {content_id} is currently being updated. You'll have to cancel it manually before proceeding"
+            )
+
+        current_info = content_info[0]
+
+        new_binary_seqs = []
         for apk in apks:
             fd, metadata = apk
 
             file_name = "{}-{}-{}.apk".format(metadata["package_name"], metadata["architecture"], metadata["version_name"])
             file_key = await self.upload_file(fd.name, file_name)
-            new_binary = {
-                "fileName": os.path.basename(fd.name),
-                "versionCode": metadata["version_code"],
-                "binarySeq": last_binary_id + 1,
-                "packageName": metadata["package_name"],
-                "apiminSdkVersion": metadata["api_level"],
-                "apimaxSdkversion": None,
-                "iapSdk": last_binary["iapSdk"],
-                "gms": last_binary["gms"],
-                "filekey": file_key,
-            }
-
-            current_info.add_binary(new_binary)
-            last_binary_id += 1
-
-        await self.api.update_content_info(current_info)
+            result = await self.api.add_binary(
+                content_id,
+                file_key,
+                gms=last_binary["qms"],
+            )
+            new_binary_seqs.append(result["data"]["binarySeq"])
 
         if rollout_rate is not None:
             # Grab the actual content as samsung requires us to
@@ -227,6 +232,33 @@ class SamsungGalaxyApi:
             )
 
         return result
+
+    async def add_binary(
+        self,
+        content_id: str,
+        file_key: str,
+        gms: str,
+    ) -> Dict[str, Any]:
+        """
+        Add a new binary to an app that is currently in the UPDATING/REGISTERING state.
+        The required `file_key` can be gotten through `upload_file`.
+
+        https://developer.samsung.com/galaxy-store/galaxy-store-developer-api/content-publish-api/add-new-binary.html
+        """
+        data = {
+            "contentId": content_id,
+            "filekey": file_key,
+            "gms": gms,
+        }
+
+        return await self._request("POST", "/seller/v2/content/binary", json=data)
+
+    async def delete_binary(
+        self,
+        content_id: str,
+        binary_seq: str,
+    ) -> Dict[str, Any]:
+        return await self._request("DELETE", "/seller/v2/content/binary", params={"contentId": content_id, "binarySeq": binary_seq})
 
     async def get_content_info(self, content_id: str) -> List[AppContentInfo]:
         """

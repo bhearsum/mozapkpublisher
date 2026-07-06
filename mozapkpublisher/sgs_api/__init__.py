@@ -77,7 +77,7 @@ class SamsungGalaxyStore:
             result = await self.api.add_binary(
                 content_id,
                 file_key,
-                gms=last_binary["qms"],
+                gms=last_binary["gms"],
             )
             new_binary_seqs.append(result["data"]["binarySeq"])
 

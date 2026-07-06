@@ -237,7 +237,11 @@ def setup_default_sgs_api(responses):
         status=200,
         payload={"fileKey": "abc", "fileSize": 15},
     )
-    responses.post("https://devapi.samsungapps.com/seller/contentUpdate", status=200)
+    responses.post(
+        "https://devapi.samsungapps.com/seller/v2/content/binary",
+        status=200,
+        payload={"resultCode": "0000", "resultMessage": "Ok", "data": {"binarySeq": "306"}},
+    )
     responses.put(
         "https://devapi.samsungapps.com/seller/v2/content/stagedRolloutBinary",
         status=200,
@@ -335,91 +339,6 @@ async def test_update_ok(responses, monkeypatch, rollout_rate, submit):
         .add_field("sessionId", "789")
     )
 
-    expected_content_update = {
-        "contentId": "000003397900",
-        "appTitle": "Firefox Focus: The Companion Browser",
-        "icon": "https://img.samsungapps.com/content/0jkrs7j2vc/2021/1014/IconImage_20211014134035764.png",
-        "iconKey": None,
-        "contentStatus": "FOR_SALE",
-        "defaultLanguageCode": "ENG",
-        "applicationType": "android",
-        "longDescription": "long",
-        "shortDescription": "short",
-        "newFeature": "",
-        "ageLimit": "4",
-        "chinaAgeLimit": None,
-        "openSourceURL": "",
-        "privatePolicyURL": "https://www.mozilla.org/privacy/firefox-focus/",
-        "termAndConditionURL": None,
-        "youTubeURL": "",
-        "copyrightHolder": "",
-        "supportEMail": "android-marketplace-notices@mozilla.com",
-        "supportedSiteUrl": "",
-        "binaryList": [
-            {
-                "fileName": "App_20250326114753061.apk",
-                "binarySeq": "304",
-                "versionCode": "390842046",
-                "versionName": "137.0",
-                "packageName": "org.mozilla.focus",
-                "nativePlatforms": "32bit",
-                "apiminSdkVersion": "21",
-                "apimaxSdkVersion": None,
-                "iapSdk": "N",
-                "gms": "Y",
-                "filekey": None,
-            },
-            {
-                "fileName": "App_20250326114759363.apk",
-                "binarySeq": "305",
-                "versionCode": "390842048",
-                "versionName": "137.0",
-                "packageName": "org.mozilla.focus",
-                "nativePlatforms": "64bit",
-                "apiminSdkVersion": "21",
-                "apimaxSdkVersion": None,
-                "iapSdk": "N",
-                "gms": "Y",
-                "filekey": None,
-            },
-            {
-                "fileName": "blob",
-                "versionCode": "390842050",
-                "binarySeq": 306,
-                "packageName": "org.mozilla.focus",
-                "apiminSdkVersion": 21,
-                "apimaxSdkversion": None,
-                "iapSdk": "N",
-                "gms": "Y",
-                "filekey": "abc",
-            },
-        ],
-        "standardPrice": "0",
-        "paid": "N",
-        "publicationType": "03",
-        "stopPublicationDate": "9999-12-31",
-        "usExportLaws": True,
-        "reviewComment": None,
-        "reviewFilename": None,
-        "reviewFilekey": None,
-        "edgescreen": None,
-        "edgescreenKey": None,
-        "edgescreenplus": None,
-        "edgescreenplusKey": None,
-        "notifyResult": [],
-        "sellCountryList": None,
-        "supportedLanguages": ["DEU", "ENG", "FRA", "KOR"],
-        "addLanguage": None,
-        "screenshots": None,
-        "category": [
-            {"name": "Others", "type": "ONE_DEPTH_CATEGORY"},
-            {"name": "Tool", "type": "GENERAL_CATEGORY"},
-            {"name": "Other", "type": "EXCLUSIVE_ONE_CATEGORY"},
-        ],
-        "heroImage": None,
-        "heroImageKey": None,
-    }
-
     responses.assert_called_with(
         url="https://devapi.samsungapps.com/seller/contentList",
         method="GET",
@@ -449,10 +368,14 @@ async def test_update_ok(responses, monkeypatch, rollout_rate, submit):
         data=expected_file_upload,
     )
     responses.assert_called_with(
-        url="https://devapi.samsungapps.com/seller/contentUpdate",
+        url="https://devapi.samsungapps.com/seller/v2/content/binary",
         method="POST",
         headers=basic_auth_headers(),
-        json=expected_content_update,
+        json={
+            "contentId": "000003397900",
+            "filekey": "abc",
+            "gms": "Y",
+        },
     )
 
     if rollout_rate is not None:

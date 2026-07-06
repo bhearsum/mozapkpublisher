@@ -464,3 +464,83 @@ async def test_update_with_content_id_missing(responses, monkeypatch):
 
     with pytest.raises(SgsUpdateException, match="Couldn't find a content ID"):
         await run_push_apk(monkeypatch)
+
+
+def focus_content_info_with_full_binary_list():
+    content_info = copy.deepcopy(FOCUS_CONTENT_INFO)
+    content_info["binaryList"] = [
+        {
+            "fileName": "App_{}.apk".format(binary_seq),
+            "binarySeq": str(binary_seq),
+            "versionCode": str(390842000 + binary_seq),
+            "versionName": "137.0",
+            "packageName": "org.mozilla.focus",
+            "nativePlatforms": "64bit",
+            "apiminSdkVersion": "21",
+            "apimaxSdkVersion": None,
+            "iapSdk": "N",
+            "gms": "Y",
+            "filekey": None,
+        }
+        for binary_seq in range(300, 320)
+    ]
+    return content_info
+
+
+@pytest.mark.asyncio
+async def test_update_prunes_oldest_binaries_when_full(responses, monkeypatch):
+    responses.get(
+        "https://devapi.samsungapps.com/seller/contentList",
+        status=200,
+        payload=[
+            {
+                "contentName": "Firefox Focus: The Companion Browser",
+                "contentId": "000003397900",
+                "contentStatus": "FOR_SALE",
+                "standardPrice": "0",
+                "paid": "N",
+                "modifyDate": "2025-04-01 13:49:18.0",
+            },
+        ],
+    )
+    responses.get(
+        "https://devapi.samsungapps.com/seller/contentInfo?contentId=000003397900",
+        status=200,
+        repeat=True,
+        payload=[focus_content_info_with_full_binary_list()],
+    )
+    responses.delete(
+        "https://devapi.samsungapps.com/seller/v2/content/binary?contentId=000003397900&binarySeq=300",
+        status=200,
+        payload={"resultCode": "0000", "resultMessage": "Ok", "data": {}},
+    )
+    responses.post(
+        "https://devapi.samsungapps.com/seller/createUploadSessionId",
+        status=200,
+        payload={"sessionId": "789"},
+    )
+    responses.post(
+        "https://seller.samsungapps.com/galaxyapi/fileUpload",
+        status=200,
+        payload={"fileKey": "abc", "fileSize": 15},
+    )
+    responses.post(
+        "https://devapi.samsungapps.com/seller/v2/content/binary",
+        status=200,
+        payload={"resultCode": "0000", "resultMessage": "Ok", "data": {"binarySeq": "320"}},
+    )
+
+    await run_push_apk(monkeypatch)
+
+    responses.assert_called_with(
+        url="https://devapi.samsungapps.com/seller/v2/content/binary",
+        method="DELETE",
+        headers=basic_auth_headers(),
+        params={"contentId": "000003397900", "binarySeq": "300"},
+    )
+    responses.assert_called_with(
+        url="https://devapi.samsungapps.com/seller/v2/content/binary",
+        method="POST",
+        headers=basic_auth_headers(),
+        json={"contentId": "000003397900", "filekey": "abc", "gms": "Y"},
+    )

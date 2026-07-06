@@ -56,7 +56,8 @@ class SamsungGalaxyStore:
         # Only 20 binaries are allowed; ensure there's room to add what we're going to
         space_needed = len(apks) + len(current_info.binary_list) - 20
         if space_needed > 0:
-            for binary_info in current_info.binary_list[-space_needed:]:
+            oldest_binaries = sorted(current_info.binary_list, key=lambda binary: int(binary["binarySeq"]))[:space_needed]
+            for binary_info in oldest_binaries:
                 await self.api.delete_binary(content_id, binary_info["binarySeq"])
 
         # Refetch content info to update our state, and double check that there is really

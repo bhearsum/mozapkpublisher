@@ -72,12 +72,15 @@ class AppContentInfo:
         Return this content info as a dictionary ready to be sent to the `updateContent` API.
         The following transformations are applied:
             - The `startPublicationDate` field is removed
+            - The `binaryList` field is removed since `contentUpdate` no longer accepts binary changes (use the `/seller/v2/content/binary` API instead)
             - The `screenshots`, `addLanguage` and `sellCountryList` are nulled out as we don't support updating them and can't send them back verbatim.
             - The `publicationType` is set to "03" to set the publication time to "manual"
         """
         self.validate()
 
         content = copy.copy(self._inner)
+
+        content.pop("binaryList", None)
 
         # Sometimes having this fails... Sometimes it doesn't... It makes no sense but removing it completely makes the content info upload not fail 🤷
         if "startPublicationDate" in content:

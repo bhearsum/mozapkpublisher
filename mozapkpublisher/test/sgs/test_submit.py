@@ -210,7 +210,11 @@ async def test_update_content_info(
             "addLanguage": None,
             "sellCountryList": None,
         }
-        expected_json = UPDATE_BASE_PARAMS | expected_extra_fields
+        expected_json = {
+            key: value
+            for key, value in UPDATE_BASE_PARAMS.items()
+            if key != "binaryList"
+        } | expected_extra_fields
         responses_mock.assert_called_with(
             url="https://devapi.samsungapps.com/seller/contentUpdate",
             method="POST",
@@ -274,3 +278,78 @@ async def test_app_list(sgs, responses_mock, status, response, expectation):
     if exc is None:
         assert res[0]["contentId"] == "0123456"
         assert len(res) == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "status,response,expectation",
+    (
+        pytest.param(
+            401,
+            {"code": "AUTH_REQUIRE", "message": "Invalid accessToken", "from": "asgw"},
+            pytest.raises(SgsAuthenticationException, match="Invalid accessToken"),
+        ),
+        pytest.param(
+            401,
+            {
+                "code": "AUTH_REQUIRE",
+                "message": "Not found serviceAccount by serviceAccountId",
+                "from": "asgw",
+            },
+            pytest.raises(SgsAuthenticationException, match="Not found serviceAccount"),
+        ),
+        pytest.param(
+            200,
+            {"resultCode": "0000", "resultMessage": "Ok", "data": {"binarySeq": "306"}},
+            does_not_raise(),
+        ),
+    ),
+)
+async def test_add_binary(sgs, responses_mock, status, response, expectation):
+    responses_mock.post(
+        "https://devapi.samsungapps.com/seller/v2/content/binary",
+        status=status,
+        payload=response,
+    )
+
+    with expectation as exc:
+        res = await sgs.add_binary(
+            "0123456", "abc", gms="Y", binary_seq_for_device_info="305"
+        )
+
+    responses_mock.assert_called_with(
+        url="https://devapi.samsungapps.com/seller/v2/content/binary",
+        method="POST",
+        headers=basic_auth_headers(),
+        json={
+            "contentId": "0123456",
+            "filekey": "abc",
+            "gms": "Y",
+            "binarySeqForDeviceInfo": "305",
+        },
+    )
+
+    if exc is None:
+        assert res["data"]["binarySeq"] == "306"
+
+
+@pytest.mark.asyncio
+async def test_add_binary_without_device_info(sgs, responses_mock):
+    responses_mock.post(
+        "https://devapi.samsungapps.com/seller/v2/content/binary",
+        status=200,
+        payload={"resultCode": "0000", "resultMessage": "Ok", "data": {"binarySeq": "306"}},
+    )
+
+    await sgs.add_binary("0123456", "abc", gms="N")
+
+    responses_mock.assert_called_with(
+        url="https://devapi.samsungapps.com/seller/v2/content/binary",
+        method="POST",
+        headers=basic_auth_headers(),
+        json={
+            "contentId": "0123456",
+            "filekey": "abc",
+            "gms": "N",
+        },
+    )

@@ -52,45 +52,30 @@ class SamsungGalaxyStore:
 
         # Because infer_content_id_from_package_name relies on a binary with the package name existing, we know that binary_list here is not empty
         last_binary = max((binary for binary in current_info.binary_list), key=lambda binary: int(binary["binarySeq"]))
-        last_binary_id = int(last_binary["binarySeq"])
 
+        await self.api.update_content_info(current_info)
+
+        new_binary_seqs = []
         for apk in apks:
             fd, metadata = apk
 
             file_name = "{}-{}-{}.apk".format(metadata["package_name"], metadata["architecture"], metadata["version_name"])
             file_key = await self.upload_file(fd.name, file_name)
-            new_binary = {
-                "fileName": os.path.basename(fd.name),
-                "versionCode": metadata["version_code"],
-                "binarySeq": last_binary_id + 1,
-                "packageName": metadata["package_name"],
-                "apiminSdkVersion": metadata["api_level"],
-                "apimaxSdkversion": None,
-                "iapSdk": last_binary["iapSdk"],
-                "gms": last_binary["gms"],
-                "filekey": file_key,
-            }
-
-            current_info.add_binary(new_binary)
-            last_binary_id += 1
-
-        await self.api.update_content_info(current_info)
+            result = await self.api.add_binary(
+                content_id,
+                file_key,
+                # note: this parameter is defined as:
+                # " Whether or not the app provides the user with any Google™ services"
+                # Using the last binary value here works for now, but will break down
+                # if we ever have an app transition from yes to no or no to yes; we will
+                # deal with this if it ever comes up, and might be done by manually
+                # modifying in the console, after which this code should continue to work.
+                gms=last_binary["gms"],
+            )
+            new_binary_seqs.append(result["data"]["binarySeq"])
 
         if rollout_rate is not None:
-            # Grab the actual content as samsung requires us to
-            try:
-                new_content_info = next(ci for ci in await self.api.get_content_info(content_id) if ci.status == "UPDATING")
-            except StopIteration:
-                raise SgsUpdateException(
-                    "The API didn't return a content info with the UPDATING status. Unable to create a rollout"
-                )
-
-            new_binaries = [
-                binary["binarySeq"]
-                for binary in new_content_info.binary_list
-                if binary["versionCode"] in (apk["version_code"] for (_, apk) in apks)
-            ]
-            for new_bin in new_binaries:
+            for new_bin in new_binary_seqs:
                 await self.api.add_binary_to_staged_rollout(content_id, new_bin)
 
             await self.api.enable_staged_rollout(content_id, rollout_rate)
@@ -227,6 +212,26 @@ class SamsungGalaxyApi:
             )
 
         return result
+
+    async def add_binary(
+        self,
+        content_id: str,
+        file_key: str,
+        gms: str,
+    ) -> Dict[str, Any]:
+        """
+        Add a new binary to an app that is currently in the UPDATING/REGISTERING state.
+        The required `file_key` can be gotten through `upload_file`.
+
+        https://developer.samsung.com/galaxy-store/galaxy-store-developer-api/content-publish-api/add-new-binary.html
+        """
+        data = {
+            "contentId": content_id,
+            "filekey": file_key,
+            "gms": gms,
+        }
+
+        return await self._request("POST", "/seller/v2/content/binary", json=data)
 
     async def get_content_info(self, content_id: str) -> List[AppContentInfo]:
         """
